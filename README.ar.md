@@ -2,11 +2,15 @@
 
 # Argus — شرح بالعربية
 
+**العربية** | [English](README.en.md)
+
 > **تنبيه مهم عن الملكية والفضل:** هذا المستودع `Kingdomofcyber1/Argus` هو **Fork (نسخة مُفرّعة)** من المشروع الأصلي، وليس عملًا أصليًا لصاحب هذا الحساب، ولا يدّعي ملكية Argus أو تأليفه. المؤلف الأصلي هو **[Ray-lea](https://github.com/Ray-lea)**، ويعود الفضل له ولمساهمي المشروع الأصلي.
 >
 > - **المستودع الأصلي:** https://github.com/Ray-lea/Argus
 > - **إصدارات المشروع الأصلي (للتنزيل):** https://github.com/Ray-lea/Argus/releases
 > - **أحدث إصدار من المشروع الأصلي:** https://github.com/Ray-lea/Argus/releases/latest
+>
+> الترجمة الإنجليزية: [README.en.md](README.en.md)
 
 أُنشئ هذا الـFork لمتابعة المشروع والتعلّم منه والعمل على تطويره/المساهمة فيه مستقبلًا، مع الحفاظ على نسبة العمل الأصلي إلى صاحبه Ray-lea.
 
@@ -54,6 +58,7 @@ Argus هو مدير مهام (Task Manager) حديث وسريع وغني بال�
 - المشروع الأصلي: https://github.com/Ray-lea/Argus
 - إصدارات المشروع الأصلي: https://github.com/Ray-lea/Argus/releases
 - موقع المشروع الأصلي: https://argustask.com
+- الترجمة الإنجليزية: [README.en.md](README.en.md)
 
 شكرًا لـ Ray-lea ولكل مساهمي Argus الأصليين على هذا العمل.
 
