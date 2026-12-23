@@ -27,7 +27,6 @@ pub use history::{
     history_points, history_range, history_reset_dir, history_table, history_usage,
     set_history_enabled, set_history_options, watch_points, watch_process,
 };
-pub(crate) use process::set_extra_counters;
 pub use process::{
     app_info, control_process_window, create_dump, debug_process, desktop_shell, disk_details,
     kill_process, kill_process_tree, manage_task_manager, open_native_task_manager,
@@ -36,6 +35,7 @@ pub use process::{
     set_memory_priority, set_paused, set_priority, set_suspended, sign_out_user,
     task_manager_status,
 };
+pub(crate) use process::{check_signature, set_extra_counters, set_signature_checks};
 pub use services::{
     close_connection, control_service, delete_service, delete_startup_item, find_lockers,
     list_connections, list_services, list_startup, open_services_console, set_service_start_type,
@@ -52,9 +52,10 @@ pub use settings::{
     set_whats_new, suspend_hotkey,
 };
 pub use updates::{
-    check_update, install_update, open_channel, open_community, open_download_page, open_help,
-    open_homepage, open_latest_release, open_project_page, open_release_page, open_repository,
-    open_sensor_driver_page, set_update_settings, update_status,
+    check_update, install_update, open_channel, open_community, open_download_page,
+    open_hardware_issue, open_help, open_homepage, open_latest_release, open_project_page,
+    open_release_page, open_repository, open_sensor_driver_page, set_update_settings,
+    update_status,
 };
 
 use crate::shell;
@@ -94,12 +95,16 @@ impl ShellPort for HostShellPort<'_> {
         } else {
             tr!("host.pickFile")
         });
-        let picked = if folder {
-            dialog.pick_folder()
-        } else {
-            dialog.pick_file()
-        };
-        picked.map(|p| p.to_string_lossy().into_owned())
+        use crate::platform::file_picker::{Pick, show};
+        let pick = if folder { Pick::Folder } else { Pick::File };
+        // Owned as the interface's other dialogs are, so that it stays
+        // above the main window.
+        let main = self
+            .0
+            .and_then(Host::hwnd)
+            .map_or(0, |hwnd| hwnd.0 as isize);
+        show(dialog, main, argus_core::privilege::is_elevated(), pick)
+            .map(|p| p.to_string_lossy().into_owned())
     }
 
     fn apply_language(&self) {
@@ -307,9 +312,10 @@ pub fn open_log_dir(app: &Host) -> Result<(), String> {
     app_commands::open_log_dir(&HostShellPort(None), &dir)
 }
 
-/// Native file or folder picker.
-pub fn pick_path(_app: &Host, folder: bool, task: Option<bool>) -> Option<String> {
-    app_commands::pick_path(&HostShellPort(None), folder, task)
+/// Native file or folder picker, kept above the main window
+/// (`platform::file_picker`).
+pub fn pick_path(app: &Host, folder: bool, task: Option<bool>) -> Option<String> {
+    app_commands::pick_path(&HostShellPort(Some(app)), folder, task)
 }
 
 #[cfg(test)]
@@ -494,6 +500,7 @@ mod tests {
 
     #[test]
     fn history_settings_move_clear_and_reset_through_sampler_and_dispatch() {
+        use argus_core::watch::{WatchState, WatchView};
         use serde_json::json;
         use std::sync::{Arc, mpsc};
         let root = std::env::temp_dir().join(format!(
@@ -535,6 +542,8 @@ mod tests {
                 sampler,
                 elevated: false,
                 task_manager_start: false,
+                signatures: argus_core::SignatureStore::inactive(),
+                signature_checks: false,
                 services: Default::default(),
             },
         );
@@ -569,6 +578,22 @@ mod tests {
                 name: "test".into(),
             },
         });
+        // Every process of this test program is watched, not this one alone:
+        // other tests start it again, and so do test runs side by side.
+        let own_run = || {
+            let view: WatchView = serde_json::from_value(
+                ask(AppCommand::WatchProcess {
+                    action: argus_core::watch::WatchAction::Status,
+                })
+                .into_value(),
+            )
+            .unwrap();
+            view.runs
+                .iter()
+                .find(|run| run.pid == std::process::id() && run.create_time == created)
+                .filter(|_| view.live_runs != 0)
+                .map(|run| run.state)
+        };
         core_history::prepare_directory(&default, Some(&other)).unwrap();
         let existing = std::fs::read_dir(&default)
             .unwrap()
@@ -588,12 +613,10 @@ mod tests {
             .is_err()
         );
         assert!(host.settings().get().history_dir.is_none());
-        assert_eq!(
-            ask(AppCommand::WatchProcess {
-                action: argus_core::watch::WatchAction::Status,
-            })
-            .into_value()["liveRuns"],
-            1
+        let state = own_run();
+        assert!(
+            matches!(state, Some(WatchState::Recording | WatchState::Gap)),
+            "{state:?}"
         );
         assert_eq!(std::fs::read(other.join(&existing)).unwrap(), b"existing");
         std::fs::remove_file(other.join(existing)).unwrap();
@@ -604,12 +627,10 @@ mod tests {
         })
         .into_value();
         assert_eq!(v["historyDir"], json!(other));
-        assert_eq!(
-            ask(AppCommand::WatchProcess {
-                action: argus_core::watch::WatchAction::Status,
-            })
-            .into_value()["liveRuns"],
-            1
+        let state = own_run();
+        assert!(
+            matches!(state, Some(WatchState::Recording | WatchState::Gap)),
+            "{state:?}"
         );
         assert!(other.join("program-watch.v2.bin").is_file());
         assert_eq!(std::fs::read_dir(&default).unwrap().count(), 1);
@@ -839,6 +860,8 @@ mod tests {
                     elevated: false,
                     task_manager_start: false,
                     meta: argus_core::meta::MetaStore::inactive(),
+                    signatures: argus_core::SignatureStore::inactive(),
+                    signature_checks: false,
                     services: argus_core::services::ServiceCatalog::default(),
                     rules: std::sync::Arc::new(argus_service::RuleRunner::inactive()),
                 },
